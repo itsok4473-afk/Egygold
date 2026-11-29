@@ -117,7 +117,59 @@
     <div class="sub">جرام الذهب بالجنيه المصري &mdash; عيار 18 و21 و24 والجنيه الذهب</div>
     <div class="badge">تحديث تلقائي كل ٥ دقائق</div>
   </header>
-
+<div id="goldCalc" style="background:#1a1408;border:1px solid #6b5420;border-radius:16px;padding:16px;margin:16px 0;color:#f3e2b3;font-family:inherit;direction:rtl;text-align:right">
+  <h2 style="margin:0 0 12px;font-size:20px;color:#e8c25a">حاسبة الذهب والمصنعية</h2>
+  <label style="display:block;margin-top:8px">العيار</label>
+  <select id="gcK" style="width:100%;padding:10px;border-radius:10px;font-size:16px">
+    <option value="gold-24k">عيار 24</option>
+    <option value="gold-21k" selected>عيار 21</option>
+    <option value="gold-18k">عيار 18</option>
+  </select>
+  <label style="display:block;margin-top:8px">الوزن بالجرام</label>
+  <input id="gcW" type="number" inputmode="decimal" min="0" step="0.01" placeholder="مثال: 5" style="width:100%;padding:10px;border-radius:10px;font-size:16px;box-sizing:border-box">
+  <label style="display:block;margin-top:8px">المصنعية للجرام (جنيه)</label>
+  <input id="gcM" type="number" inputmode="decimal" min="0" step="1" placeholder="مثال: 150" style="width:100%;padding:10px;border-radius:10px;font-size:16px;box-sizing:border-box">
+  <div style="display:flex;gap:8px;margin-top:12px">
+    <button id="gcBuy" style="flex:1;padding:12px;border:0;border-radius:10px;background:#e8c25a;color:#1a1408;font-size:16px;font-weight:bold">لو هشتري</button>
+    <button id="gcSell" style="flex:1;padding:12px;border:0;border-radius:10px;background:#3a2f12;color:#f3e2b3;font-size:16px;font-weight:bold">لو هبيع</button>
+  </div>
+  <div id="gcOut" style="margin-top:14px;font-size:17px;line-height:1.8"></div>
+  <div style="margin-top:8px;font-size:12px;opacity:.7">النتيجة تقريبية ومبنية على أسعار الموقع. المصنعية بتختلف من محل لمحل، وغالبا لا تُسترد عند البيع. أكد مع الصايغ قبل أي عملية.</div>
+</div>
+<script>
+(function(){
+  var prices=null;
+  function load(){
+    fetch('https://getdaleelak.com/api/v1/feed.json?asset=gold-24k,gold-21k,gold-18k')
+      .then(function(r){return r.json()})
+      .then(function(d){
+        prices={};
+        d.assets.forEach(function(a){
+          prices[a.slug]={sell:a.directions.sell.best.value,buy:a.directions.buy.best.value};
+        });
+      }).catch(function(){});
+  }
+  load();
+  function fmt(n){return Math.round(n).toLocaleString('ar-EG')}
+  function calc(mode){
+    var out=document.getElementById('gcOut');
+    var w=parseFloat(document.getElementById('gcW').value)||0;
+    var m=parseFloat(document.getElementById('gcM').value)||0;
+    var k=document.getElementById('gcK').value;
+    if(!prices||!prices[k]){out.textContent='جاري تحميل الأسعار، حاول بعد ثواني.';return}
+    if(w<=0){out.textContent='اكتب الوزن بالجرام.';return}
+    if(mode==='buy'){
+      var g=prices[k].buy, val=g*w, mk=m*w;
+      out.innerHTML='سعر الجرام: '+fmt(g)+' جنيه<br>قيمة الذهب: '+fmt(val)+' جنيه<br>المصنعية: '+fmt(mk)+' جنيه<br><b>الإجمالي: '+fmt(val+mk)+' جنيه</b>';
+    } else {
+      var s=prices[k].sell;
+      out.innerHTML='سعر الجرام: '+fmt(s)+' جنيه<br><b>هتاخد تقريبا: '+fmt(s*w)+' جنيه</b><br><span style="font-size:13px;opacity:.8">(من غير المصنعية)</span>';
+    }
+  }
+  document.getElementById('gcBuy').onclick=function(){calc('buy')};
+  document.getElementById('gcSell').onclick=function(){calc('sell')};
+})();
+</script>
   <div class="updated">آخر تحديث للأسعار: <b id="lastUpdate">جاري التحميل...</b></div>
 <script>
   atOptions = {
