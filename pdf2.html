@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>حوّل صورك لـ PDF وقلل حجمها مجانا - بدون رفع ملفات</title>
+<meta name="description" content="أداة مجانية بالعربي لتحويل الصور إلى ملف PDF وضغط الصور من الموبايل. الملفات بتتعالج على جهازك ومبتترفعش لأي سيرفر.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:#f4f6fb;color:#1d2433}
+header{background:#1d3a8a;color:#fff;padding:18px 14px;text-align:center}
+header h1{margin:0;font-size:22px}header p{margin:6px 0 0;font-size:14px;opacity:.9}
+main{max-width:640px;margin:0 auto;padding:14px}
+.tabs{display:flex;gap:8px;margin:6px 0 14px}
+.tabs button{flex:1;padding:12px;border:0;border-radius:10px;background:#dfe5f5;font-size:16px;font-weight:700;color:#1d3a8a}
+.tabs button.on{background:#1d3a8a;color:#fff}
+.card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.pick{display:block;text-align:center;padding:22px;border:2px dashed #9aa8d4;border-radius:12px;color:#1d3a8a;font-weight:700;font-size:17px}
+input[type=file]{display:none}
+.list{margin:12px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.th{position:relative;border:1px solid #dde3f3;border-radius:8px;overflow:hidden;background:#fafbff}
+.th img{width:100%;height:92px;object-fit:cover;display:block}
+.th .x{position:absolute;top:2px;left:2px;background:#d33;color:#fff;border:0;border-radius:50%;width:22px;height:22px;font-size:13px}
+.th .mv{display:flex}.th .mv button{flex:1;border:0;background:#eef1fb;padding:4px;font-size:14px}
+.btn{display:block;width:100%;padding:14px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-size:17px;font-weight:700;margin-top:10px}
+.btn:disabled{background:#9ca3af}
+label.q{display:block;margin:12px 0 4px;font-weight:700}input[type=range]{width:100%}
+.res{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;border:1px solid #e3e8f6;border-radius:8px;margin-top:8px;font-size:14px}
+.res a{background:#1d3a8a;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;white-space:nowrap}
+.note{font-size:13px;color:#546;margin-top:12px;line-height:1.7}
+.ad{min-height:20px;margin:14px 0;text-align:center}
+footer{text-align:center;font-size:12px;color:#667;padding:16px}
+</style></head><body>
+<header><h1>حوّل صورك لـ PDF وصغّر حجمها</h1><p>مجاني، من الموبايل، وملفاتك مبتتبعتش لأي حد</p></header>
+<main>
+<div class="tabs"><button id="t1" class="on">صور إلى PDF</button><button id="t2">ضغط الصور</button></div>
+
+<section id="p1" class="card">
+<label class="pick" for="f1">اضغط هنا واختار الصور (ممكن أكتر من صورة)</label>
+<input id="f1" type="file" accept="image/*" multiple>
+<div id="l1" class="list"></div>
+<button id="b1" class="btn" disabled>اعمل ملف PDF</button>
+<div id="o1"></div>
+</section>
+
+<section id="p2" class="card" style="display:none">
+<label class="pick" for="f2">اضغط هنا واختار الصور اللي عايز تصغرها</label>
+<input id="f2" type="file" accept="image/*" multiple>
+<label class="q">الجودة: <span id="qv">70</span>%</label>
+<input id="q" type="range" min="30" max="95" value="70">
+<button id="b2" class="btn" disabled>صغّر الصور</button>
+<div id="o2"></div>
+</section>
+
+<div class="ad"><!-- مكان كود الإعلان --></div>
+<p class="note">كل المعالجة بتحصل جوه المتصفح على موبايلك. الصور مبتترفعش على أي سيرفر. لو الصورة بصيغة غير مدعومة في متصفحك (زي HEIC على بعض الأجهزة) هتتجاهل.</p>
+</main>
+<footer>أداة مجانية</footer>
+<script>
+function buildPdf(pages){
+  // pages: [{jpg:Uint8Array,w:int,h:int}] ; A4 portrait/landscape fit
+  var enc=new TextEncoder(),chunks=[],offs=[],len=0;
+  function push(b){if(typeof b==='string')b=enc.encode(b);chunks.push(b);len+=b.length;}
+  function obj(n,body){offs[n]=len;push(n+' 0 obj\n');if(typeof body==='string'||body instanceof Uint8Array)push(body);push('\nendobj\n');}
+  push('%PDF-1.4\n');
+  var n=pages.length,kids=[];
+  for(var i=0;i<n;i++)kids.push((3+i*3+2)+' 0 R');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Count '+n+' /Kids ['+kids.join(' ')+'] >>');
+  for(var i=0;i<n;i++){
+    var p=pages[i],base=3+i*3,land=p.w>p.h;
+    var k=842/Math.max(p.w,p.h),PW=Math.round(p.w*k),PH=Math.round(p.h*k),w=PW,h=PH,x=0,y=0;
+    offs[base]=len;push(base+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+p.w+' /Height '+p.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+p.jpg.length+' >>\nstream\n');push(p.jpg);push('\nendstream\nendobj\n');
+    var c='q '+w.toFixed(2)+' 0 0 '+h.toFixed(2)+' '+x.toFixed(2)+' '+y.toFixed(2)+' cm /Im0 Do Q';
+    obj(base+1,'<< /Length '+c.length+' >>\nstream\n'+c+'\nendstream');
+    obj(base+2,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+PW+' '+PH+'] /Resources << /XObject << /Im0 '+base+' 0 R >> >> /Contents '+(base+1)+' 0 R >>');
+  }
+  var total=3+n*3,xr=len;
+  push('xref\n0 '+total+'\n0000000000 65535 f \n');
+  for(var k=1;k<total;k++)push(('0000000000'+offs[k]).slice(-10)+' 00000 n \n');
+  push('trailer\n<< /Size '+total+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
+  var out=new Uint8Array(len),o=0;chunks.forEach(function(c){out.set(c,o);o+=c.length;});
+  return out;
+}
+
+var $=function(i){return document.getElementById(i)};
+function tab(n){$('p1').style.display=n==1?'':'none';$('p2').style.display=n==2?'':'none';$('t1').className=n==1?'on':'';$('t2').className=n==2?'on':''}
+$('t1').onclick=function(){tab(1)};$('t2').onclick=function(){tab(2)};
+function load(file){return new Promise(function(res,rej){var u=URL.createObjectURL(file),im=new Image();im.onload=function(){res({im:im,url:u})};im.onerror=function(){URL.revokeObjectURL(u);rej()};im.src=u})}
+function toJpeg(im,maxSide,q,rot){rot=rot||0;var w=im.naturalWidth,h=im.naturalHeight,s=Math.min(1,maxSide/Math.max(w,h));w=Math.round(w*s);h=Math.round(h*s);
+ var sw=rot%180?h:w,sh=rot%180?w:h;
+ var c=document.createElement('canvas');c.width=sw;c.height=sh;var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,sw,sh);x.translate(sw/2,sh/2);x.rotate(rot*Math.PI/180);x.drawImage(im,-w/2,-h/2,w,h);
+ return new Promise(function(res){c.toBlob(function(b){b.arrayBuffer().then(function(ab){res({jpg:new Uint8Array(ab),w:sw,h:sh,blob:b})})},'image/jpeg',q)})}
+function kb(n){return n>1048576?(n/1048576).toFixed(2)+' MB':Math.round(n/1024)+' KB'}
+// tab 1
+var items=[];
+function draw(){var l=$('l1');l.innerHTML='';items.forEach(function(it,i){var d=document.createElement('div');d.className='th';
+ d.innerHTML='<img src="'+it.url+'" style="transform:rotate('+(it.rot||0)+'deg)"><button class="x">x</button><button class="r" style="position:absolute;bottom:2px;left:2px;border:0;border-radius:6px;background:#1e3a8a;color:#fff;font-size:16px;padding:2px 7px">&#8635;</button><div class="mv"><button class="u">&rarr;</button><button class="d">&larr;</button></div>';
+ d.querySelector('.r').onclick=function(){it.rot=((it.rot||0)+90)%360;draw()};
+ d.querySelector('.x').onclick=function(){items.splice(i,1);draw()};
+ d.querySelector('.u').onclick=function(){if(i>0){var t=items[i];items[i]=items[i-1];items[i-1]=t;draw()}};
+ d.querySelector('.d').onclick=function(){if(i<items.length-1){var t=items[i];items[i]=items[i+1];items[i+1]=t;draw()}};
+ l.appendChild(d)});$('b1').disabled=!items.length}
+$('f1').onchange=function(e){var fs=Array.prototype.slice.call(e.target.files),p=Promise.resolve();
+ fs.forEach(function(f){p=p.then(function(){return load(f).then(function(r){items.push(r)},function(){})})});p.then(draw);e.target.value=''};
+$('b1').onclick=function(){var b=$('b1');b.disabled=true;b.textContent='جاري التجهيز...';
+ var out=[],p=Promise.resolve();
+ items.forEach(function(it){p=p.then(function(){return toJpeg(it.im,2400,0.85,it.rot)}).then(function(r){out.push(r)})});
+ p.then(function(){var pdf=buildPdf(out),blob=new Blob([pdf],{type:'application/pdf'}),u=URL.createObjectURL(blob);
+  $('o1').innerHTML='<div class="res"><span>ملف PDF جاهز ('+out.length+' صفحة، '+kb(pdf.length)+')</span><a href="'+u+'" download="images.pdf">تحميل</a></div>';
+  b.textContent='اعمل ملف PDF';b.disabled=false})};
+// tab 2
+var files2=[];
+$('q').oninput=function(){$('qv').textContent=$('q').value};
+$('f2').onchange=function(e){files2=Array.prototype.slice.call(e.target.files);$('b2').disabled=!files2.length;$('b2').textContent='صغّر '+files2.length+' صورة';e.target.value=''};
+$('b2').onclick=function(){var b=$('b2');b.disabled=true;$('o2').innerHTML='';var q=$('q').value/100,p=Promise.resolve();
+ files2.forEach(function(f){p=p.then(function(){return load(f).then(function(r){return toJpeg(r.im,2000,q).then(function(o){
+  var name=f.name.replace(/\.[^.]+$/,'')+'-small.jpg',u=URL.createObjectURL(o.blob),after=o.blob.size,note=after<f.size?'':' (الصورة كانت أصغر أصلا)';
+  $('o2').insertAdjacentHTML('beforeend','<div class="res"><span>'+kb(f.size)+' &larr; '+kb(after)+note+'</span><a href="'+u+'" download="'+name+'">تحميل</a></div>')})},function(){})})});
+ p.then(function(){b.disabled=false})};
+</script></body></html>
