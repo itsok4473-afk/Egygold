@@ -50,58 +50,6 @@
     margin-top: 18px; font-size: .8rem; color: #8a7a52; text-align: center; line-height: 1.9;
   }
   .note a { color: #f0c75e; text-decoration: none; }
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>سعر الذهب اليوم في مصر | تحديث مباشر</title>
-<meta name="description" content="سعر جرام الذهب في مصر بالجنيه المصري عيار 18 و21 و24 والجنيه الذهب، تحديث تلقائي بدون تدخل.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: 'Cairo', sans-serif;
-    background: linear-gradient(160deg, #0f0c08 0%, #1d1608 55%, #0f0c08 100%);
-    color: #f5edd8;
-    min-height: 100vh;
-    padding: 16px;
-  }
-  .wrap { max-width: 640px; margin: 0 auto; }
-  header { text-align: center; padding: 24px 0 8px; }
-  header h1 { font-size: 1.7rem; font-weight: 900; color: #f0c75e; }
-  header .sub { color: #b8a06a; font-size: .95rem; margin-top: 4px; }
-  .updated {
-    text-align: center; font-size: .85rem; color: #9c8a5e; margin: 10px 0 18px;
-  }
-  .updated b { color: #e8d9ae; }
-  .badge {
-    display: inline-block; background: rgba(76,175,80,.15); color: #8fce93;
-    border: 1px solid rgba(76,175,80,.4); border-radius: 999px;
-    padding: 2px 12px; font-size: .78rem; margin-top: 6px;
-  }
-  .grid { display: grid; gap: 12px; }
-  .card {
-    background: rgba(240,199,94,.06);
-    border: 1px solid rgba(240,199,94,.25);
-    border-radius: 16px;
-    padding: 16px 18px;
-  }
-  .card h2 { font-size: 1.15rem; color: #f0c75e; font-weight: 700; }
-  .card .unit { font-size: .8rem; color: #9c8a5e; margin-bottom: 10px; }
-  .row { display: flex; gap: 10px; }
-  .col {
-    flex: 1; background: rgba(0,0,0,.35); border-radius: 12px;
-    padding: 10px 12px; text-align: center;
-  }
-  .col .label { font-size: .82rem; color: #9c8a5e; }
-  .col .price { font-size: 1.35rem; font-weight: 900; color: #fff; margin-top: 2px; }
-  .col .seller { font-size: .72rem; color: #7a6a45; margin-top: 4px; direction: ltr; }
-  .note {
-    margin-top: 18px; font-size: .8rem; color: #8a7a52; text-align: center; line-height: 1.9;
-  }
-  .note a { color: #f0c75e; text-decoration: none; }
   .refresh-btn {
     display: block; margin: 16px auto 0; background: #f0c75e; color: #231a05;
     border: none; border-radius: 999px; padding: 10px 28px;
@@ -145,7 +93,7 @@
       .then(function(d){
         prices={};
         d.assets.forEach(function(a){
-          prices[a.slug]={sell:a.directions.sell.best.value,buy:a.directions.buy.best.value};
+          var p=(a.sellers||[]).filter(function(x){return x.seller==='iSagha'})[0];if(p&&p.buy!=null&&p.sell!=null)prices[a.slug]={sell:p.buy,buy:p.sell};
         });
       }).catch(function(){});
   }
@@ -182,17 +130,18 @@
 </script>
 <script data-cfasync="false" src="https://bauval.org/22/37a17c6e5599c0fd1927643558289d9d"></script>
   <div class="grid" id="cards"></div>
-  <div class="err" id="errBox">تعذر تحميل الأسعار الآن، سيتم المحاولة تلقائي
+  <div class="err" id="errBox">تعذر تحميل الأسعار الآن، سيتم المحاولة تلقائيا.</div>
 
   <button class="refresh-btn" onclick="loadPrices()">تحديث الآن</button>
 
   <div class="note">
-    الأسعار استرشادية من السوق المصري وتختلف من تاجر لآخر، وتأكد من التاجر قبل البيع أو الشراء.<br>
+    الأسعار استرشادية من تاجر واحد (iSagha) وتختلف من تاجر لآخر، وتأكد من التاجر قبل البيع أو الشراء.<br>
     المصدر: <a href="https://getdaleelak.com" target="_blank" rel="noopener">Daleelak - getdaleelak.com</a>
   </div>
 </div>
 
 <script>
+const SOURCE = 'iSagha';
 const API = 'https://getdaleelak.com/api/v1/feed.json?asset=gold-24k,gold-21k,gold-18k,gold-pound';
 
 // المطلوب عرضه وترتيبه
@@ -222,10 +171,10 @@ async function loadPrices() {
     const html = ITEMS.map(item => {
       const a = bySlug[item.slug];
       if (!a) return '';
-      // شراء = السعر الذي تدفعه أنت عند الشراء (اتجاه sell عند التاجر)
-      // بيع  = السعر الذي تحصل عليه عند البيع (اتجاه buy عند التاجر)
-      const buyYouPay  = a.directions && a.directions.sell && a.directions.sell.best;
-      const sellYouGet = a.directions && a.directions.buy && a.directions.buy.best;
+      // مصدر واحد: iSagha. شراء = اللي تدفعه (sell عند التاجر)، بيع = اللي تاخده (buy عند التاجر)
+      const p = (a.sellers || []).find(x => x.seller === SOURCE);
+      const buyYouPay  = p && p.sell != null ? { value: p.sell, seller: SOURCE } : null;
+      const sellYouGet = p && p.buy  != null ? { value: p.buy,  seller: SOURCE } : null;
       if (a.observedAt) {
         const t = new Date(a.observedAt);
         if (!latest || t > latest) latest = t;
@@ -237,7 +186,7 @@ async function loadPrices() {
           <div class="col">
             <div class="label">شراء</div>
             <div class="price">${buyYouPay && buyYouPay.value != null ? fmtNum.format(buyYouPay.value) : '-'}</div>
-            <div class="seller">${buyYouPay && buyYouPay.seller ? buyYouPay.seller : ''}</div>
+            <div class="seller">${buyYouPay ? buyYouPay.seller : ''}</div>
           </div>
           <div class="col">
             <div class="label">بيع</div>
