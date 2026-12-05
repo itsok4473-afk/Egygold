@@ -119,11 +119,19 @@ function kb(n){return n>1048576?(n/1048576).toFixed(2)+' MB':Math.round(n/1024)+
 
 /* ---------- scanner engine ---------- */
 var FILTERS=[['orig','الأصلي'],['doc','مستند نظيف'],['bw','أبيض وأسود'],['gray','رمادي'],['enh','تحسين']];
-function srcFrom(im){var s=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.round(im.naturalWidth*s),h=Math.round(im.naturalHeight*s),c=mk(w,h);c.getContext('2d').drawImage(im,0,0,w,h);return c}
+function trimBand(c){
+ // removes a plain white strip at the bottom (camera watermark like 'OPPO A5i') that some phones bake into photos
+ var w=c.width,h=c.height,x=c.getContext('2d'),d=x.getImageData(0,Math.floor(h*0.8),w,h-Math.floor(h*0.8)).data,rows=h-Math.floor(h*0.8),y0=Math.floor(h*0.8);
+ function rowWhite(r){var cnt=0,st=Math.max(1,w>>8);for(var i=0;i<w;i+=st){var p=(r*w+i)*4;if(d[p]>235&&d[p+1]>235&&d[p+2]>235)cnt++}return cnt/Math.ceil(w/st)}
+ var gap=Math.round(h*0.03),r=rows-1,lastW=-1,run=0;
+ while(r>=0){if(rowWhite(r)>=0.82){lastW=r;run=0}else{run++;if(run>gap)break}r--}
+ if(lastW<0)return c;r=lastW-1;var band=rows-1-r;if(band<h*0.03||band>h*0.25)return c;
+ var ny=y0+r+1,o=mk(w,ny);o.getContext('2d').drawImage(c,0,0);return o}
+function srcFrom(im){var s=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.round(im.naturalWidth*s),h=Math.round(im.naturalHeight*s),c=mk(w,h);c.getContext('2d').drawImage(im,0,0,w,h);return trimBand(c)}
 function fullQuad(c){return [[0,0],[c.width,0],[c.width,c.height],[0,c.height]]}
 function isFull(q,c){var f=fullQuad(c),t=Math.max(2,c.width*0.003);for(var i=0;i<4;i++)if(Math.abs(q[i][0]-f[i][0])>t||Math.abs(q[i][1]-f[i][1])>t)return false;return true}
 function area(q){var a=0;for(var i=0;i<4;i++){var j=(i+1)%4;a+=q[i][0]*q[j][1]-q[j][0]*q[i][1]}return Math.abs(a)/2}
-function detect(src){
+function detectSeg(src){
  var s=300/Math.max(src.width,src.height),w=Math.max(8,Math.round(src.width*s)),h=Math.max(8,Math.round(src.height*s));
  var c=mk(w,h),x=c.getContext('2d');x.drawImage(src,0,0,w,h);var d=x.getImageData(0,0,w,h).data,n=w*h,f=new Float32Array(n),i,k;
  for(i=0;i<n;i++){var r=d[i*4],g=d[i*4+1],b=d[i*4+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),sat=mx?(mx-mn)/mx:0;var ns=1-sat;f[i]=ns*ns*ns*(0.35+0.65*(0.3*r+0.59*g+0.11*b)/255)}
@@ -158,6 +166,133 @@ function detect(src){
  if(ar<0.12)return fullQuad(src);
  return q;
 }
+/* ---------- edge based paper detector ---------- */
+function boxBlur(f,w,h,R){var o=new Float32Array(f.length),t=new Float32Array(f.length),x,y,s,k;
+ for(y=0;y<h;y++){s=0;for(k=-R;k<=R;k++)s+=f[y*w+Math.min(w-1,Math.max(0,k))];for(x=0;x<w;x++){t[y*w+x]=s/(2*R+1);s+=f[y*w+Math.min(w-1,x+R+1)]-f[y*w+Math.max(0,x-R)]}}
+ for(x=0;x<w;x++){s=0;for(k=-R;k<=R;k++)s+=t[Math.min(h-1,Math.max(0,k))*w+x];for(y=0;y<h;y++){o[y*w+x]=s/(2*R+1);s+=t[Math.min(h-1,y+R+1)*w+x]-t[Math.max(0,y-R)*w+x]}}
+ return o}
+function sobel(f,w,h){var gx=new Float32Array(f.length),gy=new Float32Array(f.length);
+ for(var y=1;y<h-1;y++)for(var x=1;x<w-1;x++){var p=y*w+x;
+  gx[p]=(f[p-w+1]+2*f[p+1]+f[p+w+1])-(f[p-w-1]+2*f[p-1]+f[p+w-1]);
+  gy[p]=(f[p+w-1]+2*f[p+w]+f[p+w+1])-(f[p-w-1]+2*f[p-w]+f[p-w+1])}
+ return [gx,gy]}
+function edgeMap(src,W,H){
+ // returns {ang:Int16Array (edge normal angle 0..179 or -1, dilated by 2px), e:Uint8Array, pts:[[x,y,a]], F:paper-ness map}
+ var c=mk(W,H),x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,W,H);var d=x.getImageData(0,0,W,H).data,n=W*H,i;
+ var L=new Float32Array(n),S=new Float32Array(n),F=new Float32Array(n);
+ for(i=0;i<n;i++){var r=d[i*4],g=d[i*4+1],b=d[i*4+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),sat=mx?(mx-mn)/mx:0,l=0.3*r+0.59*g+0.11*b;L[i]=l;S[i]=sat*255*0.8;var ns=1-sat;F[i]=ns*ns*ns*(0.35+0.65*l/255)}
+ L=boxBlur(L,W,H,1);S=boxBlur(S,W,H,1);
+ var bgL=boxBlur(L,W,H,Math.round(Math.max(W,H)/8)),N=new Float32Array(n);
+ for(i=0;i<n;i++)N[i]=Math.min(255,L[i]/Math.max(20,bgL[i])*170);
+ var maps=[L,S,N],gs=maps.map(function(m){return sobel(m,W,H)}),gx=new Float32Array(n),gy=new Float32Array(n),mag=new Float32Array(n),m;
+ var wts=[1,0.8,1.1];
+ for(i=0;i<n;i++){var bm=-1;for(m=0;m<3;m++){var a=gs[m][0][i],b2=gs[m][1][i],mm=Math.sqrt(a*a+b2*b2)*wts[m];if(mm>bm){bm=mm;gx[i]=a;gy[i]=b2;mag[i]=mm}}}
+ // non max suppression
+ var nm=new Float32Array(n),y;
+ for(y=1;y<H-1;y++)for(x=1;x<W-1;x++){var p=y*W+x,mg=mag[p];if(mg<1)continue;var ax=Math.abs(gx[p]),ay=Math.abs(gy[p]),a1,a2;
+  if(ay<ax*0.4142){a1=mag[p-1];a2=mag[p+1]}else if(ay>ax*2.4142){a1=mag[p-W];a2=mag[p+W]}else if(gx[p]*gy[p]>0){a1=mag[p-W-1];a2=mag[p+W+1]}else{a1=mag[p-W+1];a2=mag[p+W-1]}
+  if(mg>=a1&&mg>=a2)nm[p]=mg}
+ var vals=[];for(i=0;i<n;i+=3)if(nm[i]>0)vals.push(nm[i]);vals.sort(function(a,b){return a-b});
+ var hi=Math.max(vals.length?vals[Math.floor(vals.length*0.85)]:0,70),lo=Math.max(hi*0.4,32);
+ var e=new Uint8Array(n),st=[];
+ for(i=0;i<n;i++)if(nm[i]>=hi){e[i]=1;st.push(i)}
+ while(st.length){var p=st.pop(),px=p%W,py=(p/W)|0;for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var qx=px+dx,qy=py+dy;if(qx<1||qy<1||qx>=W-1||qy>=H-1)continue;var q=qy*W+qx;if(!e[q]&&nm[q]>=lo){e[q]=1;st.push(q)}}}
+ var pts=[],ang=new Int16Array(n).fill(-1),ae=new Int16Array(n).fill(-1);
+ for(i=0;i<n;i++)if(e[i]){var th=Math.atan2(gy[i],gx[i]);if(th<0)th+=Math.PI;if(th>=Math.PI)th-=Math.PI;var ab=Math.round(th*180/Math.PI)%180;ae[i]=ab;pts.push([i%W,(i/W)|0,ab])}
+ // dilate 2px
+ for(y=0;y<H;y++)for(x=0;x<W;x++){var p=y*W+x;if(ae[p]<0)continue;for(var dy=-2;dy<=2;dy++)for(var dx=-2;dx<=2;dx++){var qx=x+dx,qy=y+dy;if(qx<0||qy<0||qx>=W||qy>=H)continue;var q=qy*W+qx;if(ang[q]<0)ang[q]=ae[p]}}
+ return {ang:ang,pts:pts,F:F,W:W,H:H,e:e}}
+function adiff(a,b){var d=Math.abs(a-b)%180;return d>90?180-d:d}
+function houghLines(E,maxLines){
+ var W=E.W,H=E.H,diag=Math.ceil(Math.sqrt(W*W+H*H)),NR=2*diag+1,acc=new Float32Array(180*NR),cs=[],sn=[],t;
+ for(t=0;t<180;t++){cs.push(Math.cos(t*Math.PI/180));sn.push(Math.sin(t*Math.PI/180))}
+ E.pts.forEach(function(p){for(var k=-6;k<=6;k++){var th=(p[2]+k+180)%180,r=Math.round(p[0]*cs[th]+p[1]*sn[th])+diag;acc[th*NR+r]+=1-Math.abs(k)/10}});
+ var minV=Math.min(W,H)*0.12,res=[];
+ for(var it=0;it<maxLines;it++){var best=0,bi=-1;for(var i=0;i<acc.length;i++)if(acc[i]>best){best=acc[i];bi=i}
+  if(bi<0||best<minV)break;var th=Math.floor(bi/NR),r=bi%NR-diag;res.push({th:th,rho:r,v:best});
+  for(var dt=-7;dt<=7;dt++){var t2=th+dt,rr=r,flip=false;if(t2<0){t2+=180;rr=-r}else if(t2>=180){t2-=180;rr=-r}
+   for(var dr=-7;dr<=7;dr++){var ri=rr+dr+diag;if(ri>=0&&ri<NR)acc[t2*NR+ri]=0}}}
+ return res}
+function lineFrom(th,rho){var a=th*Math.PI/180;return {n:[Math.cos(a),Math.sin(a)],rho:rho,th:th}}
+function isect(l1,l2){var a=l1.n[0],b=l1.n[1],c=l2.n[0],d=l2.n[1],det=a*d-b*c;if(Math.abs(det)<1e-3)return null;return [(l1.rho*d-b*l2.rho)/det,(a*l2.rho-c*l1.rho)/det]}
+function onBorder(P,R,W,H){return (Math.abs(P[0])<4&&Math.abs(R[0])<4)||(Math.abs(P[0]-W)<4&&Math.abs(R[0]-W)<4)||(Math.abs(P[1])<4&&Math.abs(R[1])<4)||(Math.abs(P[1]-H)<4&&Math.abs(R[1]-H)<4)}
+function scoreQuad(E,Q){
+ var W=E.W,H=E.H,ang=E.ang,F=E.F,i,ar=area(Q)/(W*H),side=[],crs=0;
+ if(ar<0.1||ar>1.02)return -1;
+ var cx=(Q[0][0]+Q[1][0]+Q[2][0]+Q[3][0])/4,cy=(Q[0][1]+Q[1][1]+Q[2][1]+Q[3][1])/4;
+ function inb(x,y){return x>=0&&y>=0&&x<W&&y<H}
+ // mean paper-ness inside the quad
+ var fin=0,fn=0;for(var u=3;u<=7;u++)for(var v=3;v<=7;v++){var tx=u/10,ty=v/10,x=(1-ty)*((1-tx)*Q[0][0]+tx*Q[1][0])+ty*((1-tx)*Q[3][0]+tx*Q[2][0]),y=(1-ty)*((1-tx)*Q[0][1]+tx*Q[1][1])+ty*((1-tx)*Q[3][1]+tx*Q[2][1]);var xi=Math.round(x),yi=Math.round(y);if(inb(xi,yi)){fin+=F[yi*W+xi];fn++}}
+ fin=fn?fin/fn:0.5;
+ for(i=0;i<4;i++){var P=Q[i],R=Q[(i+1)%4],dx=R[0]-P[0],dy=R[1]-P[1],len=Math.hypot(dx,dy);if(len<Math.min(W,H)*0.1)return -1;
+  var Pp=Q[(i+3)%4],ux=P[0]-Pp[0],uy=P[1]-Pp[1],cr=ux*dy-uy*dx,dt=ux*dx+uy*dy,an=Math.abs(Math.atan2(cr,dt))*180/Math.PI;
+  if(an<55||an>125)return -1;if(i>0&&cr*crs<=0)return -1;crs=cr;
+  var nx=-dy/len,ny=dx/len,mx=(P[0]+R[0])/2,my=(P[1]+R[1])/2;if((cx-mx)*nx+(cy-my)*ny<0){nx=-nx;ny=-ny}
+  var na=((Math.atan2(ny,nx)*180/Math.PI)%180+180)%180,onB=onBorder(P,R,W,H),hit=0,tot=0,ds=0,dn=0,fs=0,fsn=0,po=0,pn=0,pin=0,steps=Math.max(10,Math.round(len/1.5));
+  for(var s2=0;s2<=steps;s2++){var t=s2/steps,x=P[0]+dx*t,y=P[1]+dy*t,xi=Math.round(x),yi=Math.round(y);
+   if(!onB&&xi>=1&&yi>=1&&xi<W-1&&yi<H-1){tot++;var a=ang[yi*W+xi];if(a>=0&&adiff(a,na)<=18)hit++}
+   if(s2%4===0){var a1=Math.round(x+nx*7),a2=Math.round(y+ny*7),b1=Math.round(x-nx*7),b2=Math.round(y-ny*7);
+    if(!onB&&inb(a1,a2)&&inb(b1,b2)){ds+=F[b2*W+b1]-F[a2*W+a1];dn++}
+    if(onB){var c1=Math.round(x+nx*8),c2=Math.round(y+ny*8);if(inb(c1,c2)){fs+=F[c2*W+c1];fsn++}}
+    if(!onB&&t>0.03&&t<0.97)for(var off=12;off<=24;off+=12){var o1=Math.round(x+nx*off*-1),o2=Math.round(y-ny*off),i1=Math.round(x-nx*off*-1*-1),i2=Math.round(y+ny*off*-1*-1);
+     // note nx,ny point inward: outward is minus
+     var ox=Math.round(x-nx*off),oy=Math.round(y-ny*off),ix=Math.round(x+nx*off),iy=Math.round(y+ny*off);
+     if(inb(ox,oy)&&inb(ix,iy)){pn++;if(ang[oy*W+ox]>=0)po++;if(ang[iy*W+ix]>=0)pin++}}}}
+  var cv,md=0;
+  if(onB){var sf=fsn?fs/fsn:fin;cv=(sf<0.7*fin)?0.05:0.55}
+  else{cv=tot?hit/tot:0;md=dn?-ds/dn:0;
+   if(md<0.04)cv*=0.6;
+   if(pn>0){var rO=po/pn,rI=pin/pn;if(rO>0.12&&rO>0.45*rI)cv*=Math.max(0.15,1-rO*2)}}
+  side.push({cv:cv,md:md,onB:onB})}
+ // md here: outside minus inside? we computed F(inside side b)-F(outside a)... nx,ny inward so a=inward point, b=outward -> ds = out-in; flip
+ var mc=0,mn=9,mds=0,mdn=0;side.forEach(function(q){mc+=q.cv/4;mn=Math.min(mn,q.cv);if(!q.onB){mds+=q.md;mdn++}});
+ if(mc<0.3||mn<0.05&&false)return -1;
+ var md2=mdn?mds/mdn:0;
+ return 0.5*mc+0.3*mn+0.9*Math.max(-0.1,Math.min(0.4,md2))+0.35*Math.sqrt(Math.min(1,ar))}
+function refineQuad(E,Q){
+ var W=E.W,H=E.H,pts=E.pts;
+ for(var iter=0;iter<2;iter++){var L=[];
+  for(var i=0;i<4;i++){var P=Q[i],R=Q[(i+1)%4],dx=R[0]-P[0],dy=R[1]-P[1],len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len,na=((Math.atan2(ny,nx)*180/Math.PI)%180+180)%180;
+   var onB=(Math.abs(P[0])<4&&Math.abs(R[0])<4)||(Math.abs(P[0]-W)<4&&Math.abs(R[0]-W)<4)||(Math.abs(P[1])<4&&Math.abs(R[1])<4)||(Math.abs(P[1]-H)<4&&Math.abs(R[1]-H)<4);
+   var rho=nx*P[0]+ny*P[1],sx=0,sy=0,sxx=0,syy=0,sxy=0,c=0;
+   if(!onB)for(var k=0;k<pts.length;k++){var p=pts[k];if(adiff(p[2],na)>14)continue;var dd=p[0]*nx+p[1]*ny-rho;if(Math.abs(dd)>3.5)continue;
+    var t=((p[0]-P[0])*dx+(p[1]-P[1])*dy)/(len*len);if(t<-0.02||t>1.02)continue;sx+=p[0];sy+=p[1];sxx+=p[0]*p[0];syy+=p[1]*p[1];sxy+=p[0]*p[1];c++}
+   if(c<8){L.push({n:[nx,ny],rho:rho});continue}
+   var mx=sx/c,my=sy/c,cxx=sxx/c-mx*mx,cyy=syy/c-my*my,cxy=sxy/c-mx*my,th=0.5*Math.atan2(2*cxy,cxx-cyy),vx=Math.cos(th),vy=Math.sin(th),fx=-vy,fy=vx;
+   if(fx*nx+fy*ny<0){fx=-fx;fy=-fy}L.push({n:[fx,fy],rho:fx*mx+fy*my})}
+  var NQ=[];for(var i=0;i<4;i++){var pnt=isect(L[(i+3)%4],L[i]);if(!pnt)return Q;if(Math.hypot(pnt[0]-Q[i][0],pnt[1]-Q[i][1])>10)pnt=Q[i];NQ.push(pnt)}
+  Q=NQ}
+ return Q}
+function orderQuad(P){var cx=0,cy=0;P.forEach(function(p){cx+=p[0]/4;cy+=p[1]/4});
+ P=P.slice().sort(function(a,b){return Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx)});
+ var bi=0,bs=1e9;P.forEach(function(p,i){var s=p[0]+p[1];if(s<bs){bs=s;bi=i}});return [P[bi],P[(bi+1)%4],P[(bi+2)%4],P[(bi+3)%4]]}
+var dbgInfo=null,lastSC=null,dbgE=null;
+function detect(src){
+ var s=420/Math.max(src.width,src.height),W=Math.max(16,Math.round(src.width*s)),H=Math.max(16,Math.round(src.height*s)),E=edgeMap(src,W,H),cands=[];dbgE=E;
+ var lines=houghLines(E,30).map(function(l){return lineFrom(l.th,l.rho)});
+ var bl=[lineFrom(0,2),lineFrom(0,W-3),lineFrom(90,2),lineFrom(90,H-3)];bl.forEach(function(l){l.b=1});
+ var all=lines.concat(bl),pairs=[],i,j;
+ for(i=0;i<all.length;i++)for(j=i+1;j<all.length;j++){var a=all[i],b=all[j];if(a.b&&b.b&&a.th===b.th&&0){}
+  var dth=adiff(a.th,b.th);if(dth>20)continue;var bn=b.n,br=b.rho;if(a.n[0]*bn[0]+a.n[1]*bn[1]<0){bn=[-bn[0],-bn[1]];br=-br}
+  var dist=Math.abs(br-a.rho);if(dist<Math.min(W,H)*0.25)continue;pairs.push([a,b])}
+ function mean(p){var t1=p[0].th,t2=p[1].th,d=t2-t1;if(d>90)t2-=180;if(d<-90)t2+=180;return ((t1+t2)/2+180)%180}
+ for(i=0;i<pairs.length;i++)for(j=i+1;j<pairs.length;j++){var A=pairs[i],B=pairs[j];var da=adiff(mean(A),mean(B));if(da<50)continue;
+  var a1=A[0],a2=A[1],b1=B[0],b2=B[1];if(a1.b&&a2.b&&b1.b&&b2.b)continue;
+  var P=[isect(a1,b1),isect(a1,b2),isect(a2,b2),isect(a2,b1)];if(P.some(function(p){return !p}))continue;
+  var mg=0.04;if(P.some(function(p){return p[0]<-W*mg||p[1]<-H*mg||p[0]>W*(1+mg)||p[1]>H*(1+mg)}))continue;
+  P=P.map(function(p){return [Math.min(W,Math.max(0,p[0])),Math.min(H,Math.max(0,p[1]))]});
+  var Q=orderQuad(P),sc=scoreQuad(E,Q);if(sc>0)cands.push({q:Q,sc:sc})}
+ // segmentation candidate
+ try{var sg=detectSeg(src),sq=sg.map(function(p){return [p[0]*s,p[1]*s]});var ss=scoreQuad(E,sq);if(ss>0)cands.push({q:sq,sc:ss-0.02,seg:1})}catch(e){}
+ cands.push({q:[[0,0],[W,0],[W,H],[0,H]],sc:scoreQuad(E,[[0,0],[W,0],[W,H],[0,H]])-0.05,full:1});
+ cands.sort(function(a,b){return b.sc-a.sc});
+ var best=cands[0];dbgInfo={n:cands.length,top:cands.slice(0,6).map(function(c){return [c.sc.toFixed(3),c.seg?'seg':c.full?'full':'edge',c.q.map(function(p){return [Math.round(p[0]/s),Math.round(p[1]/s)]})]}),L:lines.map(function(l){return [l.th,Math.round(l.rho/s)]}).slice(0,12),lines:lines.length,edges:E.pts.length};
+ var q=best.q;
+ if(best.sc<0.5&&!best.seg){try{var sg2=detectSeg(src),ar2=area(sg2)/(src.width*src.height);if(ar2>0.15&&ar2<0.93){best={q:sg2.map(function(p){return [p[0]*s,p[1]*s]}),sc:0,seg:1};q=best.q;dbgInfo.fallback='seg'}}catch(e){}}
+ if(!best.full&&!best.seg)q=refineQuad(E,q);
+ q=q.map(function(p){return [Math.min(src.width,Math.max(0,p[0]/s)),Math.min(src.height,Math.max(0,p[1]/s))]});
+ return q}
+
 function solve(A,B){var n=B.length,i,j,k;for(i=0;i<n;i++){var p=i;for(j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[p][i]))p=j;var t=A[i];A[i]=A[p];A[p]=t;t=B[i];B[i]=B[p];B[p]=t;
  for(j=i+1;j<n;j++){var m=A[j][i]/A[i][i];for(k=i;k<n;k++)A[j][k]-=m*A[i][k];B[j]-=m*B[i]}}
  var x=new Array(n);for(i=n-1;i>=0;i--){var s=B[i];for(j=i+1;j<n;j++)s-=A[i][j]*x[j];x[i]=s/A[i][i]}return x}
@@ -238,7 +373,7 @@ function tick(){return new Promise(function(r){setTimeout(r,20)})}
 $('f1').onchange=function(e){var fs=Array.prototype.slice.call(e.target.files),p=Promise.resolve();
  fs.forEach(function(f){p=p.then(function(){return load(f).then(function(r){return tick().then(function(){
   var src=srcFrom(r.im);URL.revokeObjectURL(r.url);
-  items.push({src:src,quad:$('auto').checked?detect(src):fullQuad(src),filter:gf,thumb:null})})},function(){})})});
+  var qq=$('auto').checked?detect(src):fullQuad(src);items.push({src:src,quad:qq,filter:gf,thumb:null,dbg:typeof dbgInfo!=='undefined'?dbgInfo:null})})},function(){})})});
  p.then(draw);e.target.value=''};
 $('b1').onclick=function(){var b=$('b1');b.disabled=true;b.textContent='جاري التجهيز...';
  var out=[],p=Promise.resolve();
